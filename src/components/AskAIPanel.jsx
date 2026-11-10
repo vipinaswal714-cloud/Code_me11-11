@@ -226,7 +226,7 @@ export default function AskAIPanel({
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[480px] glass-panel border-l border-glass-border shadow-glass-lg flex flex-col text-glass-primary transition-all duration-200">
+    <div className="ask-ai-panel fixed inset-y-0 right-0 z-50 w-full sm:w-[480px] glass-panel border-l border-glass-border shadow-glass-lg flex flex-col text-glass-primary transition-all duration-200">
       {/* Header */}
       <div className="h-16 px-5 border-b border-glass-border flex items-center justify-between glass-opaque">
         <div className="flex items-center gap-2.5">
