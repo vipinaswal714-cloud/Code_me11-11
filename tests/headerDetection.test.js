@@ -19,8 +19,7 @@ function buildWorkbookBuffer(aoa, sheetName = 'Sheet1') {
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
-  const u8 = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-  return u8.buffer;
+  return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
 }
 
 describe('Header Detection & Shape Cleaning (TDD)', () => {

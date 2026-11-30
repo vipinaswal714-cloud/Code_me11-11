@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { detectHeaderRow } from './headerDetector.js';
 
 // Security constraints
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
@@ -55,9 +56,16 @@ export function inferColumnType(values) {
       }
 
       // Test date string
-      const parsedDate = Date.parse(cleanVal);
-      // Ensure it's not a short number parsed as date (e.g. "123")
-      if (!isNaN(parsedDate) && isNaN(Number(cleanVal)) && (cleanVal.includes('-') || cleanVal.includes('/') || cleanVal.includes('.'))) {
+      const isDateCandidate = () => {
+        const parts = cleanVal.split(/[-/.]/);
+        if (!parts || parts.length < 2) return false;
+        const first = parts[0].trim().toLowerCase();
+        const validMonths = new Set(['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec']);
+        if (!/\d/.test(first) && !validMonths.has(first)) return false;
+        return !isNaN(Date.parse(cleanVal));
+      };
+
+      if (isDateCandidate() && isNaN(Number(cleanVal))) {
         dateCount++;
         continue;
       }
@@ -109,7 +117,7 @@ export function normalizeValue(val, type) {
 /**
  * Processes an array of row objects into column profiles, stats, and summary
  */
-export function processJsonDataset(rawRows, fileName = 'dataset.xlsx') {
+export function processJsonDataset(rawRows, fileName = 'dataset.xlsx', explicitColKeys = null) {
   if (!rawRows || rawRows.length === 0) {
     return {
       rawData: [],
@@ -128,17 +136,22 @@ export function processJsonDataset(rawRows, fileName = 'dataset.xlsx') {
   // Enforce maximum row limit to protect memory
   const rowsToProcess = rawRows.length > MAX_ROW_LIMIT ? rawRows.slice(0, MAX_ROW_LIMIT) : rawRows;
 
-  // Extract distinct column keys from first up to 100 rows, strictly sanitizing
-  const colKeySet = new Set();
-  const inspectLimit = Math.min(rowsToProcess.length, 100);
-  for (let i = 0; i < inspectLimit; i++) {
-    const rawKeys = Object.keys(rowsToProcess[i] || {});
-    for (let k = 0; k < rawKeys.length; k++) {
-      const sanitized = sanitizeColumnName(rawKeys[k]);
-      colKeySet.add(sanitized);
+  // Extract distinct column keys
+  let colKeys = [];
+  if (Array.isArray(explicitColKeys) && explicitColKeys.length > 0) {
+    colKeys = explicitColKeys.map(k => sanitizeColumnName(k)).filter(Boolean);
+  } else {
+    const colKeySet = new Set();
+    const inspectLimit = Math.min(rowsToProcess.length, 100);
+    for (let i = 0; i < inspectLimit; i++) {
+      const rawKeys = Object.keys(rowsToProcess[i] || {});
+      for (let k = 0; k < rawKeys.length; k++) {
+        const sanitized = sanitizeColumnName(rawKeys[k]);
+        colKeySet.add(sanitized);
+      }
     }
+    colKeys = Array.from(colKeySet).filter(Boolean);
   }
-  const colKeys = Array.from(colKeySet).filter(Boolean);
 
   // Compute column types and profiles
   const sampleLimit = Math.min(rowsToProcess.length, 500);
@@ -261,40 +274,46 @@ export function processJsonDataset(rawRows, fileName = 'dataset.xlsx') {
 }
 
 /**
- * Parse an Excel or CSV file with size and row limits
+ * Parse an Excel or CSV file with size and row limits and auto-header detection
  * @param {File | ArrayBuffer} fileOrBuffer
  * @param {string} fileName
- * @returns {Promise<{ rawData: Array, columns: Array, summary: Object, fileName: string }>}
+ * @param {Object} [options]
+ * @param {number} [options.headerRow] - 1-based override row number (e.g. 6), or 0 for no header
+ * @param {string} [options.sheetName] - sheet name override
+ * @returns {Promise<{ rawData: Array, columns: Array, summary: Object, fileName: string, headerDetection: Object, rawFileBuffer: ArrayBuffer }>}
  */
-export async function parseSpreadsheet(fileOrBuffer, fileName = 'dataset.xlsx') {
+export async function parseSpreadsheet(fileOrBuffer, fileName = 'dataset.xlsx', options = {}) {
   let workbook;
-  
-  if (fileOrBuffer instanceof ArrayBuffer) {
-    if (fileOrBuffer.byteLength > MAX_FILE_SIZE_BYTES) {
-      throw new Error(`File size (${(fileOrBuffer.byteLength / (1024 * 1024)).toFixed(1)} MB) exceeds the maximum allowed 50 MB limit.`);
+  let rawBuffer;
+
+  if (fileOrBuffer instanceof ArrayBuffer || ArrayBuffer.isView(fileOrBuffer)) {
+    const byteLength = fileOrBuffer.byteLength ?? fileOrBuffer.length;
+    if (byteLength > MAX_FILE_SIZE_BYTES) {
+      throw new Error(`File size (${(byteLength / (1024 * 1024)).toFixed(1)} MB) exceeds the maximum allowed 50 MB limit.`);
     }
+    rawBuffer = fileOrBuffer instanceof ArrayBuffer ? fileOrBuffer : fileOrBuffer.buffer;
     workbook = XLSX.read(fileOrBuffer, {
-      type: 'array',
+      type: ArrayBuffer.isView(fileOrBuffer) ? 'array' : 'array',
       cellDates: true,
       cellNF: false,
       cellText: false,
       cellStyles: false,
       cellHTML: false,
-      sheetRows: MAX_ROW_LIMIT + 1
+      sheetRows: MAX_ROW_LIMIT + 100
     });
   } else if (fileOrBuffer instanceof File) {
     if (fileOrBuffer.size > MAX_FILE_SIZE_BYTES) {
       throw new Error(`File size (${(fileOrBuffer.size / (1024 * 1024)).toFixed(1)} MB) exceeds the maximum allowed 50 MB limit.`);
     }
-    const arrayBuffer = await fileOrBuffer.arrayBuffer();
-    workbook = XLSX.read(arrayBuffer, {
+    rawBuffer = await fileOrBuffer.arrayBuffer();
+    workbook = XLSX.read(rawBuffer, {
       type: 'array',
       cellDates: true,
       cellNF: false,
       cellText: false,
       cellStyles: false,
       cellHTML: false,
-      sheetRows: MAX_ROW_LIMIT + 1
+      sheetRows: MAX_ROW_LIMIT + 100
     });
     fileName = fileOrBuffer.name;
   } else {
@@ -305,15 +324,103 @@ export async function parseSpreadsheet(fileOrBuffer, fileName = 'dataset.xlsx') 
     throw new Error('The uploaded spreadsheet contains no sheets or is corrupted.');
   }
 
-  const sheetName = workbook.SheetNames[0];
+  const sheetName = options.sheetName && workbook.SheetNames.includes(options.sheetName)
+    ? options.sheetName
+    : workbook.SheetNames[0];
   const worksheet = workbook.Sheets[sheetName];
 
-  // Convert sheet to JSON array of objects
-  const rawRows = XLSX.utils.sheet_to_json(worksheet, {
+  if (!worksheet || !worksheet['!ref']) {
+    return {
+      rawData: [],
+      columns: [],
+      summary: {
+        totalRows: 0,
+        totalCols: 0,
+        missingValues: 0,
+        duplicateCount: 0,
+        columnProfiles: []
+      },
+      fileName,
+      headerDetection: {
+        headerRow: null,
+        dataStartRow: 1,
+        hasHeader: false,
+        confidence: 'fallback',
+        skippedTitleRowsCount: 0,
+        skippedTitles: [],
+        leadingColsDropped: 0,
+        trailingColsDropped: 0,
+        cleanHeaders: [],
+        previewRows: [],
+        sheetNames: workbook.SheetNames,
+        activeSheet: sheetName
+      },
+      rawFileBuffer: rawBuffer
+    };
+  }
+
+  const refRange = XLSX.utils.decode_range(worksheet['!ref']);
+
+  // Extract up to the first 50 rows starting at row index 0 as raw array of arrays for fast detection (< 1ms)
+  const sampleRange = {
+    s: { c: 0, r: 0 },
+    e: { c: Math.max(refRange.e.c, 0), r: Math.min(refRange.e.r, 49) }
+  };
+  const sampleRows = XLSX.utils.sheet_to_json(worksheet, {
+    header: 1,
+    range: sampleRange,
     defval: null,
-    raw: false,
-    dateNF: 'yyyy-mm-dd'
+    blankrows: true
   });
 
-  return processJsonDataset(rawRows, fileName);
+  // Run header detection
+  const detection = detectHeaderRow(sampleRows, options);
+
+  // Determine full range for data parsing
+  const startCol = detection.minCol;
+  const endCol = Math.max(detection.maxCol, detection.minCol);
+  const startRow = detection.dataStartRowIndex;
+  const endRow = Math.min(refRange.e.r, startRow + MAX_ROW_LIMIT - 1);
+
+  let rawRows = [];
+  if (startRow <= refRange.e.r && startCol <= endCol) {
+    const fullDataRange = {
+      s: { c: startCol, r: startRow },
+      e: { c: endCol, r: endRow }
+    };
+
+    rawRows = XLSX.utils.sheet_to_json(worksheet, {
+      header: detection.cleanHeaders,
+      range: fullDataRange,
+      defval: null,
+      raw: false,
+      dateNF: 'yyyy-mm-dd'
+    });
+  }
+
+  const processed = processJsonDataset(rawRows, fileName, detection.cleanHeaders);
+
+  const headerRow1Based = detection.hasHeader
+    ? (detection.headerRowIndex + 1)
+    : null;
+  const dataStartRow1Based = detection.dataStartRowIndex + 1;
+
+  return {
+    ...processed,
+    headerDetection: {
+      headerRow: headerRow1Based,
+      dataStartRow: dataStartRow1Based,
+      hasHeader: detection.hasHeader,
+      confidence: detection.confidence,
+      skippedTitleRowsCount: detection.skippedTitleRowsCount,
+      skippedTitles: detection.skippedTitles,
+      leadingColsDropped: detection.leadingColsDropped,
+      trailingColsDropped: detection.trailingColsDropped,
+      cleanHeaders: detection.cleanHeaders,
+      previewRows: detection.previewRows,
+      sheetNames: workbook.SheetNames,
+      activeSheet: sheetName
+    },
+    rawFileBuffer: rawBuffer
+  };
 }
