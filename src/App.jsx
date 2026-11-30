@@ -20,6 +20,8 @@ import HomePage from './components/HomePage';
 import SignInPage from './components/SignInPage';
 import ProfilePage from './components/ProfilePage';
 import Footer from './components/Footer';
+import { HeaderNoticeBanner, HeaderOverrideModal } from './components/HeaderDetectionNotice';
+import { parseSpreadsheet } from './utils/dataParser';
 import { generateStarterDashboard } from './utils/autoDashboard';
 import { applyGlobalFilters } from './utils/analyticsEngine';
 import { evaluateNode, validateRuleSchema, formatRuleAsSentence } from './utils/ruleEvaluator';
@@ -156,17 +158,31 @@ export default function App() {
   // Smart Schema Overrides State
   const [userRoleOverrides, setUserRoleOverrides] = useState({});
 
+  // Header Detection & Manual Override State
+  const [headerDetection, setHeaderDetection] = useState(null);
+  const [isHeaderModalOpen, setIsHeaderModalOpen] = useState(false);
+  const [isHeaderNoticeDismissed, setIsHeaderNoticeDismissed] = useState(false);
+  const rawFileBufferRef = useRef(null);
+
   const dashboardRef = useRef(null);
 
   // When a dataset is loaded (via upload or sample data preset)
   const handleDataLoaded = (parsedResult) => {
-    const { rawData, columns, summary, fileName } = parsedResult;
+    const { rawData, columns, summary, fileName, headerDetection: detectedMeta, rawFileBuffer } = parsedResult;
     setFileName(fileName);
     setRawData(rawData);
     setOriginalData([...rawData]);
     setColumns(columns);
     setSummary(summary);
     setUserRoleOverrides({});
+
+    if (detectedMeta) {
+      setHeaderDetection(detectedMeta);
+      setIsHeaderNoticeDismissed(false);
+    }
+    if (rawFileBuffer) {
+      rawFileBufferRef.current = rawFileBuffer;
+    }
 
     // Build starter dashboard automatically
     const starterTiles = generateStarterDashboard(columns, rawData.length);
@@ -180,6 +196,21 @@ export default function App() {
     });
 
     setActiveTab('dashboard');
+  };
+
+  // Re-parse file when user manually overrides the header row
+  const handleReparseHeader = async (chosenHeaderRow) => {
+    if (!rawFileBufferRef.current) return;
+    try {
+      const recomputed = await parseSpreadsheet(rawFileBufferRef.current, fileName, {
+        headerRow: chosenHeaderRow,
+        sheetName: headerDetection?.activeSheet
+      });
+      handleDataLoaded(recomputed);
+      setIsHeaderModalOpen(false);
+    } catch (err) {
+      console.error('[Metrica Parser] Failed to re-parse with chosen header row:', err);
+    }
   };
 
   // Re-profile summary when data is cleaned
@@ -246,10 +277,14 @@ export default function App() {
 
     setColumns(colProfiles);
     setSummary({
+      totalRows: cleanedRows.length,
+      totalCols: colProfiles.length,
+      missingValues: totalMissing,
+      duplicateCount: dupCount,
+      columnProfiles: colProfiles,
       rowCount: cleanedRows.length,
       colCount: colProfiles.length,
       missingCount: totalMissing,
-      duplicateCount: dupCount,
       memoryEstimate: `${Math.round(JSON.stringify(cleanedRows).length / 1024)} KB`
     });
   };
@@ -374,10 +409,20 @@ export default function App() {
   };
 
   // Calculated Column Handler
-  const handleApplyCalculatedColumn = (newColName, newDataset, targetType = 'string') => {
+  const handleApplyCalculatedColumn = (arg1, arg2, targetType = 'string') => {
+    let newColName = '';
+    let newDataset = [];
+    if (Array.isArray(arg1)) {
+      newDataset = arg1;
+      newColName = String(arg2 || '').trim();
+    } else {
+      newColName = String(arg1 || '').trim();
+      newDataset = Array.isArray(arg2) ? arg2 : [];
+    }
+
     const existingCol = columns.find(c => c.name === newColName);
     let nextColumns = [...columns];
-    if (!existingCol) {
+    if (!existingCol && newColName) {
       nextColumns.push({
         name: newColName,
         type: targetType,
@@ -524,6 +569,15 @@ export default function App() {
         ) : (
           /* Active Dataset Studio */
           <div className="space-y-6">
+            {/* Header Detection Notice Banner */}
+            {headerDetection && !isHeaderNoticeDismissed && (
+              <HeaderNoticeBanner
+                headerDetection={headerDetection}
+                onChangeClick={() => setIsHeaderModalOpen(true)}
+                onDismiss={() => setIsHeaderNoticeDismissed(true)}
+              />
+            )}
+
             {/* Top Data Summary Banner */}
             <DataSummaryBar
               summary={summary}
@@ -658,6 +712,16 @@ export default function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
       />
+
+      {/* Header Row Override & Preview Modal */}
+      {isHeaderModalOpen && (
+        <HeaderOverrideModal
+          isOpen={isHeaderModalOpen}
+          headerDetection={headerDetection}
+          onClose={() => setIsHeaderModalOpen(false)}
+          onApplyHeaderRow={handleReparseHeader}
+        />
+      )}
 
       {/* Ask AI Side Drawer Panel */}
       <AskAIPanel

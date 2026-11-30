@@ -229,6 +229,26 @@
   border-radius: var(--glass-radius);
 }
 
+/* Keep Ask AI readable above the dashboard, even while the glass effect is active. */
+.ask-ai-panel {
+  --ask-ai-panel-surface: rgba(248, 250, 252, 0.98);
+  --ask-ai-message-surface: rgba(255, 255, 255, 0.98);
+  background: var(--ask-ai-panel-surface);
+  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+}
+
+.dark .ask-ai-panel {
+  --ask-ai-panel-surface: rgba(15, 23, 42, 0.98);
+  --ask-ai-message-surface: rgba(30, 41, 59, 0.98);
+}
+
+.ask-ai-panel .glass-card {
+  background: var(--ask-ai-message-surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
 /* Typography tokens */
 .text-glass-primary {
   color: var(--text-glass-primary);
