@@ -277,10 +277,14 @@ export default function App() {
 
     setColumns(colProfiles);
     setSummary({
+      totalRows: cleanedRows.length,
+      totalCols: colProfiles.length,
+      missingValues: totalMissing,
+      duplicateCount: dupCount,
+      columnProfiles: colProfiles,
       rowCount: cleanedRows.length,
       colCount: colProfiles.length,
       missingCount: totalMissing,
-      duplicateCount: dupCount,
       memoryEstimate: `${Math.round(JSON.stringify(cleanedRows).length / 1024)} KB`
     });
   };
@@ -405,10 +409,20 @@ export default function App() {
   };
 
   // Calculated Column Handler
-  const handleApplyCalculatedColumn = (newColName, newDataset, targetType = 'string') => {
+  const handleApplyCalculatedColumn = (arg1, arg2, targetType = 'string') => {
+    let newColName = '';
+    let newDataset = [];
+    if (Array.isArray(arg1)) {
+      newDataset = arg1;
+      newColName = String(arg2 || '').trim();
+    } else {
+      newColName = String(arg1 || '').trim();
+      newDataset = Array.isArray(arg2) ? arg2 : [];
+    }
+
     const existingCol = columns.find(c => c.name === newColName);
     let nextColumns = [...columns];
-    if (!existingCol) {
+    if (!existingCol && newColName) {
       nextColumns.push({
         name: newColName,
         type: targetType,

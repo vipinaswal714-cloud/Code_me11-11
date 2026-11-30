@@ -125,10 +125,18 @@ export function sanitizeDatasetForExport(data) {
 /**
  * Export cleaned data as CSV with Formula Injection Neutralization on headers and cells
  */
-export function exportCleanedDataAsCsv(data, baseName = 'Data') {
+export function exportCleanedDataAsCsv(data, columnsOrBaseName = 'Data', baseName = 'Data') {
   if (!data || data.length === 0) {
     if (typeof alert === 'function') alert('No data available to export.');
     return;
+  }
+
+  // Handle either (data, baseName) or (data, columns, baseName)
+  let rawName = 'Data';
+  if (typeof columnsOrBaseName === 'string') {
+    rawName = columnsOrBaseName;
+  } else if (typeof baseName === 'string') {
+    rawName = baseName;
   }
 
   // Sanitize both header keys and cell values
@@ -139,7 +147,7 @@ export function exportCleanedDataAsCsv(data, baseName = 'Data') {
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Metrica Cleaned');
 
   const dateStr = getTimestamp();
-  const safeBase = (baseName || 'Data').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeBase = (rawName || 'Data').replace(/[^a-zA-Z0-9_-]/g, '_');
   const filename = `Metrica_Cleaned_${safeBase}_${dateStr}.csv`;
   XLSX.writeFile(workbook, filename, { bookType: 'csv' });
 }

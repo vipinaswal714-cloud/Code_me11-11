@@ -92,9 +92,9 @@ async function runIntegrationTests() {
     }
   });
 
-  // 1. Visit landing page
+  // 1. Visit studio page
   await page.setViewport({ width: 1440, height: 900 });
-  await page.goto('http://127.0.0.1:5173/', { waitUntil: 'networkidle0' });
+  await page.goto('http://127.0.0.1:5173/studio', { waitUntil: 'networkidle0' });
   console.log('  [Step 1] Navigated to Metrica Studio.');
 
   // 2. Real File Upload via <input type="file">
@@ -252,15 +252,10 @@ async function runIntegrationTests() {
   await ifThenTabBtn.click();
   await new Promise(r => setTimeout(r, 400));
 
-  await page.evaluate(() => {
-    const el = document.querySelector('input[placeholder*="Customer_Tier" i]');
-    if (el) {
-      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-      nativeSetter.call(el, 'Sales_Tier');
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  });
+  const inputEl = await page.waitForSelector('input[placeholder*="Customer_Tier" i]');
+  await inputEl.click({ clickCount: 3 });
+  await inputEl.type('Sales_Tier');
+  await new Promise(r => setTimeout(r, 200));
 
   const applyCalcBtn = await page.waitForSelector('button ::-p-text(Generate Calculated Column)');
   await applyCalcBtn.click();
@@ -268,9 +263,12 @@ async function runIntegrationTests() {
 
   // 9. Verify new column in Data Table
   console.log('  [Step 9] Verifying new calculated column appears in Data Table...');
-  const dataTableTab = await page.waitForSelector('button ::-p-text(Data Table)');
-  await dataTableTab.click();
-  await new Promise(r => setTimeout(r, 400));
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('button'));
+    const btn = btns.find(b => b.innerText.includes('View Raw Table') || b.innerText.includes('Data Table') || (b.title && b.title.includes('Data Table')));
+    if (btn) btn.click();
+  });
+  await new Promise(r => setTimeout(r, 600));
 
   const tableBody = await page.evaluate(() => document.body.innerText);
   if (!tableBody.includes('Sales_Tier')) {

@@ -58,8 +58,8 @@ async function runBrowserSimulation() {
   const pageErrors = [];
   page.on('pageerror', err => pageErrors.push(err.message));
 
-  // 1. Navigate to Metrica
-  await page.goto('http://127.0.0.1:5173/', { waitUntil: 'networkidle0' });
+  // 1. Navigate to Metrica Studio
+  await page.goto('http://127.0.0.1:5173/studio', { waitUntil: 'networkidle0' });
   console.log('  [Setup] Loaded Metrica Studio in headless browser.');
 
   // 2. Upload initial dataset
