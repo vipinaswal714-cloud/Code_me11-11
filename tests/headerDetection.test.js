@@ -315,4 +315,34 @@ describe('Header Detection & Shape Cleaning (TDD)', () => {
     assert.deepEqual(noHeaderResult.columns.map(c => c.name), ['Column 1', 'Column 2', 'Column 3']);
     assert.equal(noHeaderResult.rawData.length, 5);
   });
+
+  // 9. Direct unit testing of internal detection & sanitization helpers
+  test('direct unit test: cleanHeaderNames and findTableBounds', () => {
+    const rawRow = ['  First Name  ', '', 'First Name', '__proto__', null, 'Score'];
+    const bounds = findTableBounds([[null, 'Title', null], rawRow, [1, 2, 3, 4, 5, 6]], 1);
+    assert.equal(bounds.minCol, 0);
+    assert.equal(bounds.maxCol, 5);
+
+    const names = cleanHeaderNames(rawRow, bounds.minCol, bounds.maxCol);
+    assert.deepEqual(names, ['First Name', 'Column 2', 'First Name_2', 'col___proto__', 'Column 5', 'Score']);
+
+    // Test direct detectHeaderRow
+    const sampleAoa = [
+      ['Report Headline Only'],
+      [null, null, null],
+      ['ID', 'Name', 'Score'],
+      [1, 'Alice', 99]
+    ];
+    const detection = detectHeaderRow(sampleAoa);
+    assert.equal(detection.headerRowIndex, 2);
+    assert.equal(detection.skippedTitleRowsCount, 1);
+    assert.equal(detection.hasHeader, true);
+
+    // Test sanitizeColumnName and processJsonDataset
+    assert.equal(sanitizeColumnName(''), 'Unnamed_Column');
+    assert.equal(sanitizeColumnName('constructor'), 'col_constructor');
+    const processed = processJsonDataset([{ A: 10, B: 'hello' }], 'test.xlsx', ['A', 'B']);
+    assert.equal(processed.columns.length, 2);
+    assert.equal(processed.rawData.length, 1);
+  });
 });
